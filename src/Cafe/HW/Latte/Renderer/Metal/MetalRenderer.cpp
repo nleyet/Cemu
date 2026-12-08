@@ -1340,10 +1340,24 @@ void MetalRenderer::draw_execute(uint32 baseVertex, uint32 baseInstance, uint32 
 	}
 
 	// Visibility result mode
-	if (m_occlusionQuery.m_active)
+	// The visibility result mode is sticky encoder state, so it must be explicitly disabled once the occlusion query ends.
+	// Otherwise draws issued after the query (in the same render pass) keep counting into the slot that the next query
+	// will start at, inflating its result (e.g. Splatoon ink coverage / special gauge)
 	{
-	    auto mode = (m_occlusionQuery.m_currentIndex == INVALID_UINT32 ? MTL::VisibilityResultModeDisabled : MTL::VisibilityResultModeCounting);
-	    renderCommandEncoder->setVisibilityResultMode(mode, m_occlusionQuery.m_currentIndex * sizeof(uint64));
+	    MTL::VisibilityResultMode visibilityMode = MTL::VisibilityResultModeDisabled;
+	    size_t visibilityOffset = 0;
+	    if (m_occlusionQuery.m_active)
+	    {
+	        visibilityMode = MTL::VisibilityResultModeCounting;
+	        visibilityOffset = m_occlusionQuery.m_currentIndex * sizeof(uint64);
+	    }
+
+	    if (visibilityMode != encoderState.m_visibilityResultMode || visibilityOffset != encoderState.m_visibilityResultOffset)
+	    {
+	        renderCommandEncoder->setVisibilityResultMode(visibilityMode, visibilityOffset);
+	        encoderState.m_visibilityResultMode = visibilityMode;
+	        encoderState.m_visibilityResultOffset = visibilityOffset;
+	    }
 	}
 
 	// todo - how does culling behave with rects?
